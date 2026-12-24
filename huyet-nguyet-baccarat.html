@@ -39,6 +39,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;flex:1;min-width:220
 details{margin-top:24px;color:var(--mute)}textarea{width:100%;height:100px;margin:10px 0}
 @media(max-width:600px){h1{font-size:23px}.card{grid-template-columns:60px 1fr auto;gap:10px;padding:10px}.card .face{width:60px;height:68px}.pick{max-width:100px}.pick b{padding:5px 10px}.dots i{width:8px;height:8px}.hero{grid-template-columns:1fr;gap:14px;padding:14px}.hero .face{height:340px;min-height:0}.oracle{justify-content:center}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.wl{max-height:360px;overflow-y:auto;margin-top:10px}
+.wl div{display:grid;grid-template-columns:1fr 1.2fr 1fr 64px;gap:8px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+.wl em{font-style:normal;font-weight:700;text-align:center;border-radius:99px;padding:2px 0}
+.wl .W em{background:#e3f5ec;color:var(--t)}.wl .L em{background:#fdecef;color:var(--b)}.wl .T em{background:#f1f2f8;color:var(--mute)}
 </style></head><body>
 <header><a class="brand" href="#/">Huyết Nguyệt</a><div id="st">Đang kết nối…</div></header>
 <main><div id="view"></div>
@@ -128,11 +132,24 @@ function confidence(shoes,pick){
   }
   return n?{v:Math.round(hit/n*100),n}:null;
 }
-/* Chạy lại thuật toán trên từng ván của shoe hiện tại */
+/* Chạy lại thuật toán trên từng ván của shoe hiện tại, chỉ dùng dữ liệu có trước ván đó */
+function replay(shoes){
+  const past=shoes.slice(0,-1), cur=shoes[shoes.length-1]||'', out=[];
+  for(let i=1;i<cur.length;i++){
+    const pick=predictTable([...past,cur.slice(0,i)]).pick, real=cur[i];
+    out.push({round:i+1,pick,real,res:real==='T'?'T':pick===real?'W':'L'});
+  }
+  return out;
+}
 function backtest(shoes){
-  const past=shoes.slice(0,-1), cur=shoes[shoes.length-1]||'';let d=0,n=0;
-  for(let i=3;i<cur.length;i++){if(cur[i]==='T')continue;n++;if(predictTable([...past,cur.slice(0,i)]).pick===cur[i])d++}
-  return [d,n];
+  const r=replay(shoes).filter(x=>x.res!=='T');
+  return [r.filter(x=>x.res==='W').length,r.length];
+}
+function history(shoes){
+  const r=replay(shoes), num=k=>r.filter(x=>x.res===k).length, name={W:'Thắng',L:'Thua',T:'Hòa'};
+  return `<section><h2>Thắng thua từng ván</h2>
+  <p class="small">Thắng ${num('W')}, thua ${num('L')}, hòa ${num('T')}. Kết quả chạy lại thuật toán trên shoe hiện tại, ván mới nhất ở trên.</p>
+  <div class="wl">${r.reverse().map(x=>`<div class="${x.res}"><span>Ván ${x.round}</span><span>Gợi ý <b class="${x.pick}">${vn(x.pick)}</b></span><span>Ra <b class="${x.real}">${vn(x.real)}</b></span><em>${name[x.res]}</em></div>`).join('')||'<p class="small">Chưa đủ ván.</p>'}</div></section>`;
 }
 const pct=([d,n])=>n?`${d}/${n} (${(d/n*100).toFixed(1)}%)`:'chưa có';
 const face=t=>`<div class="face">${esc((t.dealer_name||'?')[0])}${t.image_dealer?`<img src="${esc(t.image_dealer)}" alt="Dealer ${esc(t.dealer_name)}" loading="lazy" onerror="this.remove()">`:''}</div>`;
@@ -167,6 +184,7 @@ function detail(t){
   <dt>API gợi ý</dt><dd class="${esc(t.prediction)}">${t.prediction?vn(t.prediction):'không có'}</dd>
   <dt>Cầu theo API</dt><dd>${esc(t.goodRoad||'không có')}</dd>
   <dt>Đúng ở shoe này</dt><dd>${pct(backtest(shoes.length&&s?shoes:[]))}</dd></dl></div></div></div>
+  ${history(s?shoes:[])}
   <section><h2>Cầu lớn</h2><div class="scroll" id="br"><div class="road">${bigRoad(s)}</div></div></section>
   <section><h2>Độ dài từng cầu</h2><div class="scroll"><div class="runs">${runs.map(r=>`<i class="${r[0]}" style="height:${Math.min(r.length,10)*10}%" title="${vn(r[0])} ${r.length}"></i>`).join('')}</div></div></section>
   <section><h2>Lịch sử ván</h2><p class="small"><span class="B">Cái ${count('B')}</span>, <span class="P">Con ${count('P')}</span>, <span class="T">Hòa ${count('T')}</span>. Số ván đã lưu qua ${shoes.length} shoe.</p>
