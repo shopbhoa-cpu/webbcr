@@ -51,7 +51,7 @@ details{margin-top:24px;color:var(--mute)}textarea{width:100%;height:100px;margi
 <textarea id="paste" placeholder="Nếu trình duyệt chặn API, dán JSON vào đây"></textarea><button id="load">Nạp JSON</button></details></main>
 <script>
 'use strict';
-/* ===== THUẬT TOÁN: chép nguyên văn từ bcr_algo_1.js ===== */
+/* ===== THUẬT TOÁN: bản nhiều chiến thuật ===== */
 const clean = s => s.replace(/[^BP]/g, '');
 const flip = c => (c === 'B' ? 'P' : 'B');
 
@@ -79,19 +79,42 @@ function detectRoad(s) {
   return null;
 }
 
-/** Theo cầu, chỉ bẻ khi đúng loại và đúng độ dài đó từng gãy nhiều. Args: shoes (mảng chuỗi của một bàn). Returns: {pick, road, samples}; không có cầu rõ thì chọn B. Throws: không. */
-function predictTable(shoes) {
-  const hist = shoes.map(clean);
-  const road = detectRoad(hist[hist.length - 1] || '');
-  if (!road) return { pick: 'B', road: 'loạn', samples: 0 };
-  let n = 0, broke = 0;
+/** Dự đoán của từng chiến thuật tại một thời điểm. Args: s (chuỗi B/P của shoe), mk (Map Markov). Returns: object tên -> "B"/"P". Throws: không. */
+function expertPicks(s, mk) {
+  const last = s.slice(-1) || 'B', road = detectRoad(s.slice(-30));
+  const [b, p] = mk.get(s.slice(-3)) || [0, 0];
+  // Cái chỉ lời hơn Con khi xác suất Cái > 2/3,95 (do hoa hồng).
+  const markov = (b + 1) / (b + p + 2) > 2 / 3.95 ? 'B' : 'P';
+  return { 'cầu': road ? road.pick : last, theo: last, 'đảo': flip(last), markov, 'cái': 'B' };
+}
+
+/** Chọn chiến thuật lời nhất gần đây của bàn (điểm cũ giảm dần, không nhìn trước). Args: shoes (mảng chuỗi của một bàn). Returns: {pick, road, samples}. Throws: không. */
+function computePick(shoes) {
+  const hist = shoes.slice(-20).map(clean), mk = new Map(), score = {};
+  let samples = 0;
   for (const h of hist)
-    for (let i = 3; i < h.length; i++) {
-      const r = detectRoad(h.slice(0, i));
-      if (r && r.name === road.name && r.len === road.len) { n++; if (r.pick !== h[i]) broke++; }
+    for (let i = 1; i < h.length; i++) {
+      const s = h.slice(0, i), real = h[i];
+      for (const [name, pick] of Object.entries(expertPicks(s, mk)))
+        score[name] = (score[name] || 0) * 0.97 + (pick !== real ? -1 : pick === 'B' ? 0.95 : 1);
+      const k = s.slice(-3), v = mk.get(k) || [0, 0];
+      v[real === 'B' ? 0 : 1]++; mk.set(k, v);
+      samples++;
     }
-  const bend = n >= 30 && broke / n >= 0.58;
-  return { pick: bend ? flip(road.pick) : road.pick, road: `${road.name} ${road.len}${bend ? ' (BẺ)' : ''}`, samples: n };
+  const picks = expertPicks(hist[hist.length - 1] || '', mk);
+  const best = Object.keys(picks).reduce((x, y) => ((score[y] || 0) > (score[x] || 0) ? y : x), 'cầu');
+  return { pick: picks[best], road: best, samples };
+}
+
+const memo = new Map();
+/** Nhớ kết quả để web không tính lại. Args: shoes (mảng chuỗi). Returns: {pick, road, samples}. Throws: không. */
+function predictTable(shoes) {
+  const k = shoes.slice(-20).join('|');
+  if (!memo.has(k)) {
+    if (memo.size > 2000) memo.clear();
+    memo.set(k, computePick(shoes));
+  }
+  return memo.get(k);
 }
 
 /* ===== HẾT THUẬT TOÁN ===== */
@@ -100,6 +123,7 @@ const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const API0=location.protocol.startsWith('http')?'/data':'http://185.181.63.89:26347/data';
 let api=get('hn_api',API0), list=get('hn_list',null), sig='', q='', route=null;
 const db=get('hn_db',{tables:{},score:{toi:[0,0],api:[0,0],banker:[0,0]},pending:{}});
+if(db.ver!==2){db.ver=2;db.score={toi:[0,0],api:[0,0],banker:[0,0]};db.pending={}}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const vn=c=>c==='B'?'Cái':c==='P'?'Con':'Hòa';
@@ -179,8 +203,8 @@ function detail(t){
   return `<a class="back" href="#/">‹ Tất cả bàn</a>
   <div class="hero">${face(t)}<div><h1>Bàn ${esc(t.table_name)}</h1><div class="sub">Dealer ${esc(t.dealer_name)}, ván ${esc(t.round)}, cập nhật ${esc(t.time)}</div>
   <div class="oracle"><div class="sigil" style="--v:${cf?cf.v:0};--c:var(--${show?(g.pick==='B'?'b':'p'):'gold'})"><b>${show?vn(g.pick):'Chờ'}</b></div>
-  <dl><dt>Độ tin cậy</dt><dd>${cf?cf.v+'% trên '+cf.n+' mẫu':'chưa đủ mẫu'}</dd>
-  <dt>Cầu</dt><dd>${show?esc(g.road)+(g.road==='loạn'?' (mặc định Cái)':''):t.shuffle?'đang xào bài':'chưa có ván'}</dd>
+  <dl><dt>Cầu giống trước đây</dt><dd>${cf?cf.v+'% trên '+cf.n+' mẫu':'chưa đủ mẫu'}</dd>
+  <dt>Chiến thuật</dt><dd>${show?esc(g.road):t.shuffle?'đang xào bài':'chưa có ván'}</dd>
   <dt>API gợi ý</dt><dd class="${esc(t.prediction)}">${t.prediction?vn(t.prediction):'không có'}</dd>
   <dt>Cầu theo API</dt><dd>${esc(t.goodRoad||'không có')}</dd>
   <dt>Đúng ở shoe này</dt><dd>${pct(backtest(shoes.length&&s?shoes:[]))}</dd></dl></div></div></div>
